@@ -1,0 +1,85 @@
+version: '3.9'
+
+services:
+  # Frontend Service (Nginx)
+  frontend:
+    image: nginx:alpine
+    container_name: qr-frontend
+    ports:
+      - "80:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+    networks:
+      - qr-network
+    restart: unless-stopped
+
+  # Backend Service (Python Flask)
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qr-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - FLASK_ENV=production
+      - SECRET_KEY=${SECRET_KEY:-change-this-in-production}
+      - DATABASE_URL=postgresql://${DB_USER:-qruser}:${DB_PASSWORD:-qrpass}@db:5432/${DB_NAME:-qr_db}
+      - CORS_ORIGINS=http://20.20.20.1,http://20.20.20.1
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - ./instance:/app/instance
+    networks:
+      - qr-network
+    restart: unless-stopped
+
+  # Database Service (PostgreSQL)
+  db:
+    image: postgres:15-alpine
+    container_name: qr-db
+    environment:
+      - POSTGRES_USER=${DB_USER:-qruser}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-qrpass}
+      - POSTGRES_DB=${DB_NAME:-qr_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - qr-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-qruser}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Optional: pgAdmin for database management
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: qr-pgadmin
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@example.com
+      - PGADMIN_DEFAULT_PASSWORD=admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - db
+    networks:
+      - qr-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  qr-network:
+    driver: bridge
